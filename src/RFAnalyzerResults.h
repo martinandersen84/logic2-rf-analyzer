@@ -29,6 +29,14 @@ class RFAnalyzerResults : public AnalyzerResults
     static const char* ByteName( U64 index );
     static void ByteToBinaryString( U8 value, char* result, U32 result_max_length );
 
+    // convierte una pareja de bits (en orden de recepcion) a su simbolo trinario
+    // segun la convencion PT2262: 00 = '0', 11 = '1', 01 = 'F' (pin flotando)
+    static char ParTrinario( U8 primero, U8 segundo );
+
+    // arma la cadena de 12 simbolos trinarios de una trama a partir de sus 3 bytes,
+    // deshaciendo el orden de bits con el que se armaron. result: minimo 13 chars
+    static void TrinarioDeBytes( const U8 bytes[ 3 ], U32 byte_order, char* result );
+
   protected: // vars
     RFAnalyzerSettings* mSettings;
     RFAnalyzer* mAnalyzer;

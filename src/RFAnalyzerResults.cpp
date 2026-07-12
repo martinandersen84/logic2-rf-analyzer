@@ -31,6 +31,36 @@ const char* RFAnalyzerResults::ByteName( U64 index )
     }
 }
 
+char RFAnalyzerResults::ParTrinario( U8 primero, U8 segundo )
+{
+    if( primero == 0 && segundo == 0 )
+        return '0';
+    if( primero == 1 && segundo == 1 )
+        return '1';
+    if( primero == 0 && segundo == 1 )
+        return 'F';
+    return '?';
+}
+
+void RFAnalyzerResults::TrinarioDeBytes( const U8 bytes[ 3 ], U32 byte_order, char* result )
+{
+    U8 bits[ 24 ];
+    for( U32 b = 0; b < 3; b++ )
+    {
+        for( U32 j = 0; j < 8; j++ )
+        {
+            if( byte_order == BYTE_ORDER_LIBRARY )
+                bits[ b * 8 + j ] = ( bytes[ b ] >> j ) & 1; // bit j del byte = bit j recibido
+            else
+                bits[ b * 8 + j ] = ( bytes[ b ] >> ( 7 - j ) ) & 1; // primer bit recibido = MSB
+        }
+    }
+
+    for( U32 p = 0; p < 12; p++ )
+        result[ p ] = ParTrinario( bits[ p * 2 ], bits[ p * 2 + 1 ] );
+    result[ 12 ] = 0;
+}
+
 void RFAnalyzerResults::ByteToBinaryString( U8 value, char* result, U32 result_max_length )
 {
     if( result_max_length < 9 )
@@ -87,7 +117,7 @@ void RFAnalyzerResults::GenerateExportFile( const char* file, DisplayBase displa
     U64 trigger_sample = mAnalyzer->GetTriggerSample();
     U32 sample_rate = mAnalyzer->GetSampleRate();
 
-    file_stream << "Tiempo [s],Lo,Mi,Hi,Addr,Dat" << std::endl;
+    file_stream << "Tiempo [s],Lo,Mi,Hi,Addr,Dat,Trinario" << std::endl;
 
     U64 num_frames = GetNumFrames();
 
@@ -133,8 +163,12 @@ void RFAnalyzerResults::GenerateExportFile( const char* file, DisplayBase displa
                 AnalyzerHelpers::GetNumberString( addr, display_base, 16, addr_str, sizeof( addr_str ) );
                 AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, dat_str, sizeof( dat_str ) );
 
+                U8 bytes_trama[ 3 ] = { ( U8 )valor_lo, ( U8 )valor_mi, ( U8 )frame.mData1 };
+                char trinario[ 13 ];
+                TrinarioDeBytes( bytes_trama, mSettings->mByteOrder, trinario );
+
                 file_stream << tiempo << "," << lo_str << "," << mi_str << "," << hi_str << "," << addr_str << "," << dat_str
-                            << std::endl;
+                            << "," << trinario << std::endl;
 
                 tiene_lo = false;
                 tiene_mi = false;

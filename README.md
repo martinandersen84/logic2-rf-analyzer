@@ -20,9 +20,14 @@ signals from encoders like **EV1527 / PT2260 / PT2262 / PT2240B**: frames of
   - `byte`: one row per byte.
   - `bit`: one row per bit with its index (0-23) and value (can be disabled in settings).
   - `sync`: one row per sync pulse with its period in µs.
-- **CSV export**: `Time, Lo, Mi, Hi, Addr, Dat` per frame.
+  - `incompleta`: one row when a started frame is discarded before completing its 24 bits,
+    with the number of bits received and the reason (noise or unexpected sync).
+- **CSV export**: `Time, Lo, Mi, Hi, Addr, Dat, Trinario` per frame.
 - **Built-in simulation**: works in Logic 2 demo mode without hardware.
-- Emits **FrameV2**, so a Python HLA can be stacked on top of it in the future.
+- Emits **FrameV2**, and the included **"RF Pulsaciones" HLA** (in `hla/`) stacks on top of it
+  to group repeated frames into button presses and decode which button is pressed
+  (4ch/8ch/6ch-iRF mappings from `rf_remotes.h`). Load `hla/extension.json` via
+  Extensions → Load existing extension, and keep the LLA bit order on `rf_library`.
 
 ## Installation
 
@@ -77,6 +82,10 @@ Same rules as `DataFrameComplete()` V2 in rf_library (sync marks the **start** o
 3. Pulses shorter than the minimum period are noise: the frame in progress is discarded.
 4. Pulses without a preceding SYNC are ignored (for remotes that send the sync at the
    end, like PT2260, only the first frame of each burst is lost — same as the library).
+5. Special case: the last bit of a burst gets its low part stretched by the pause until
+   the next burst. If a sync-shaped pulse has a duty comparable to the bits already
+   received, it is classified as a data bit using the frame's typical period (otherwise
+   a trailing ONE would look like a SYNC and the whole frame would be lost).
 
 See [docs/PROTOCOLO.md](docs/PROTOCOLO.md) (Spanish) for the full protocol research,
 including encoder timings and the bit-order mapping to rf_library structures.
@@ -113,6 +122,7 @@ src/RFAnalyzer.*                decoding state machine
 src/RFAnalyzerSettings.*        settings (channel, min pulse, bit order, bits in table)
 src/RFAnalyzerResults.*         bubbles, data table and CSV export
 src/RFSimulationDataGenerator.* simulated signal for demo mode
+hla/                            "RF Pulsaciones" HLA (press grouping + button decoding)
 tests/                          tests against the SDK harness
 docs/PROTOCOLO.md               protocol research (Spanish)
 AnalyzerSDK/                    official Saleae SDK (vendored)

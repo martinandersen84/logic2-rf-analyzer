@@ -37,19 +37,6 @@ void RFAnalyzer::SetupResults()
     mResults->AddChannelBubblesWillAppearOn( mSettings->mInputChannel );
 }
 
-// convierte una pareja de bits (en orden de recepcion) a su simbolo trinario
-// segun la convencion PT2262: 00 = '0', 11 = '1', 01 = 'F' (pin flotando)
-static char ParTrinario( U8 primero, U8 segundo )
-{
-    if( primero == 0 && segundo == 0 )
-        return '0';
-    if( primero == 1 && segundo == 1 )
-        return '1';
-    if( primero == 0 && segundo == 1 )
-        return 'F';
-    return '?';
-}
-
 void RFAnalyzer::WorkerThread()
 {
     mSampleRateHz = GetSampleRate();
@@ -63,10 +50,20 @@ void RFAnalyzer::WorkerThread()
     // estado de la decodificacion
     bool sincronizado = false;  // se recibio un SYNC valido y estamos juntando bits
     U32 bit_count = 0;          // bits recibidos desde el ultimo SYNC
+    U64 suma_periodos = 0;      // suma de los periodos de los bits de la trama en curso
     U8 bits[ 24 ];              // bits crudos en orden de recepcion
     U8 bytes_trama[ 3 ];        // bytes ya convertidos segun el orden elegido
     U64 inicio_byte = 0;        // muestra donde empieza el byte en curso
     U64 inicio_trama = 0;       // muestra donde empieza el primer bit de la trama
+
+    // agrega una fila en la tabla avisando que una trama empezada se descarto
+    // sin completar los 24 bits, para que se vea el motivo en la captura
+    auto marcar_incompleta = [ & ]( U64 hasta, const char* motivo ) {
+        FrameV2 frame_v2;
+        frame_v2.AddInteger( "bits_recibidos", ( S64 )bit_count );
+        frame_v2.AddString( "motivo", motivo );
+        mResults->AddFrameV2( frame_v2, "incompleta", inicio_trama, hasta );
+    };
 
     // arrancamos en un flanco ascendente
     if( mRF->GetBitState() == BIT_HIGH )
@@ -91,6 +88,8 @@ void RFAnalyzer::WorkerThread()
         if( periodo < min_pulse_samples )
         {
             // ruido: pulso demasiado corto, se descarta la trama en curso
+            if( sincronizado && bit_count > 0 )
+                marcar_incompleta( subida - 1, "ruido" );
             sincronizado = false;
             ReportProgress( proxima_subida );
             subida = proxima_subida;
@@ -99,13 +98,28 @@ void RFAnalyzer::WorkerThread()
 
         U64 sync_min = periodo >> 6; // duty del sync tiene que superar periodo/64
         U64 sync_max = periodo >> 4; // duty del sync tiene que ser menor a periodo/16
-        U64 mitad = periodo >> 1;    // umbral entre CERO y UNO
 
         U64 centro_alta = ( subida + bajada ) / 2; // posicion para los markers
 
-        if( duty > sync_min && duty < sync_max && periodo >= min_sync_samples )
+        // periodo tipico de los bits de la trama en curso, para reconocer pulsos
+        // con la parte baja estirada por la pausa entre rafagas
+        U64 periodo_tipico = ( sincronizado && bit_count > 0 ) ? ( suma_periodos / bit_count ) : 0;
+
+        bool es_sync = ( duty > sync_min && duty < sync_max && periodo >= min_sync_samples );
+
+        // el ultimo bit de una rafaga queda con la parte baja estirada por la pausa:
+        // un UNO asi tiene el duty chico frente al periodo y parece un sync, pero su
+        // parte alta es larga comparada con la de los bits ya recibidos (la parte
+        // alta de un sync real es un pulso corto)
+        if( es_sync && periodo_tipico != 0 && duty * 2 >= periodo_tipico )
+            es_sync = false;
+
+        if( es_sync )
         {
             /* PULSO SYNC: arranca una trama nueva */
+            if( sincronizado && bit_count > 0 )
+                marcar_incompleta( subida - 1, "sync inesperado" );
+
             mResults->AddMarker( centro_alta, AnalyzerResults::Start, mSettings->mInputChannel );
 
             Frame frame;
@@ -125,11 +139,20 @@ void RFAnalyzer::WorkerThread()
 
             sincronizado = true;
             bit_count = 0;
+            suma_periodos = 0;
         }
         else if( sincronizado )
         {
             /* PULSO DE DATO: cero o uno segun el duty */
-            U8 bit = ( duty >= mitad ) ? 1 : 0;
+
+            // si la parte baja quedo estirada por la pausa entre rafagas, el bit
+            // se clasifica y se dibuja usando el periodo tipico de la trama
+            U64 periodo_bit = periodo;
+            if( periodo_tipico != 0 && periodo > periodo_tipico * 4 )
+                periodo_bit = periodo_tipico;
+            U64 fin_pulso = subida + periodo_bit - 1;
+
+            U8 bit = ( duty >= periodo_bit / 2 ) ? 1 : 0;
 
             mResults->AddMarker( centro_alta, bit ? AnalyzerResults::One : AnalyzerResults::Zero, mSettings->mInputChannel );
 
@@ -145,10 +168,11 @@ void RFAnalyzer::WorkerThread()
                 FrameV2 frame_v2;
                 frame_v2.AddInteger( "bit", bit_count );
                 frame_v2.AddInteger( "valor", bit );
-                mResults->AddFrameV2( frame_v2, "bit", subida, proxima_subida - 1 );
+                mResults->AddFrameV2( frame_v2, "bit", subida, fin_pulso );
             }
 
             bit_count++;
+            suma_periodos += periodo_bit;
 
             if( ( bit_count % 8 ) == 0 )
             {
@@ -172,20 +196,20 @@ void RFAnalyzer::WorkerThread()
                 frame.mData1 = valor;
                 frame.mData2 = indice;
                 frame.mStartingSampleInclusive = inicio_byte;
-                frame.mEndingSampleInclusive = proxima_subida - 1;
+                frame.mEndingSampleInclusive = fin_pulso;
                 mResults->AddFrame( frame );
 
                 FrameV2 frame_v2;
                 frame_v2.AddString( "byte", RFAnalyzerResults::ByteName( indice ) );
                 frame_v2.AddByte( "valor", valor );
-                mResults->AddFrameV2( frame_v2, "byte", inicio_byte, proxima_subida - 1 );
+                mResults->AddFrameV2( frame_v2, "byte", inicio_byte, fin_pulso );
 
                 if( bit_count == 24 )
                 {
                     /* TRAMA COMPLETA */
                     char trinario[ 13 ];
                     for( U32 p = 0; p < 12; p++ )
-                        trinario[ p ] = ParTrinario( bits[ p * 2 ], bits[ p * 2 + 1 ] );
+                        trinario[ p ] = RFAnalyzerResults::ParTrinario( bits[ p * 2 ], bits[ p * 2 + 1 ] );
                     trinario[ 12 ] = 0;
 
                     U64 addr = ( ( U64 )bytes_trama[ 1 ] << 8 ) | bytes_trama[ 0 ];
@@ -197,7 +221,7 @@ void RFAnalyzer::WorkerThread()
                     trama_v2.AddInteger( "addr", ( S64 )addr );
                     trama_v2.AddByte( "dat", bytes_trama[ 2 ] );
                     trama_v2.AddString( "trinario", trinario );
-                    mResults->AddFrameV2( trama_v2, "trama", inicio_trama, proxima_subida - 1 );
+                    mResults->AddFrameV2( trama_v2, "trama", inicio_trama, fin_pulso );
 
                     mResults->CommitPacketAndStartNewPacket();
 

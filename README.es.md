@@ -19,7 +19,7 @@ Logic 2 permite dos tipos de analizadores propios:
 
 Un HLA **no puede** leer muestras crudas, necesita si o si otro analizador debajo, y no existe
 ninguno de serie que entienda pulsos RF. Por eso la unica opcion (y la mas flexible) es el LLA.
-Ademas este analizador emite **FrameV2**, asi que en el futuro se le puede apilar un HLA en Python encima si se quiere.
+Este analizador emite **FrameV2**, y sobre eso se apila el HLA incluido en `hla/` (ver abajo).
 
 ## Que muestra
 
@@ -32,7 +32,9 @@ Ademas este analizador emite **FrameV2**, asi que en el futuro se le puede apila
   - `byte`: una fila por byte.
   - `bit`: una fila por bit con su indice (0-23) y valor (desactivable en los ajustes).
   - `sync`: una fila por sync con su periodo en µS.
-- **Exportar**: CSV con `Tiempo, Lo, Mi, Hi, Addr, Dat` por trama.
+  - `incompleta`: una fila cuando una trama empezada se descarta sin completar los 24 bits,
+    con la cantidad de bits recibidos y el motivo (`ruido` o `sync inesperado`).
+- **Exportar**: CSV con `Tiempo, Lo, Mi, Hi, Addr, Dat, Trinario` por trama.
 
 ## Ajustes del analizador
 
@@ -56,6 +58,10 @@ Mismas reglas que `DataFrameComplete()` V2 de rf_library (sync al **inicio** de 
 3. Pulsos con periodo menor al minimo son ruido: se descarta la trama en curso.
 4. Los pulsos sin un SYNC previo se ignoran (en mandos con sync al final, tipo PT2260,
    se pierde solo la primera trama de la rafaga, igual que con la libreria).
+5. Caso especial: el ultimo bit de una rafaga queda con la parte baja estirada por la
+   pausa hasta la siguiente rafaga. Si el duty de un pulso "con forma de sync" es
+   comparable al de los bits ya recibidos, se clasifica como bit usando el periodo
+   tipico de la trama (si no, un UNO final pareceria un SYNC y se perderia la trama).
 
 ## Compilar
 
@@ -78,6 +84,31 @@ El resultado queda en `build/Release/RFAnalyzer.dll`.
 
 Sin hardware se puede probar en modo demo: Logic 2 usa el simulador integrado del analizador,
 que genera rafagas con el codigo `Lo=0x12, Mi=0x34, Hi=0x56` y los tiempos reales de `rf_tx.c`.
+
+## HLA "RF Pulsaciones": interpretar las tramas de un vistazo
+
+En `hla/` hay un **High Level Analyzer en Python** que se apila sobre el analizador y convierte
+las tramas crudas en informacion de mando a distancia:
+
+- Agrupa las tramas repetidas de un mismo codigo en una **pulsacion**, con contador de
+  repeticiones (`0x563412  D0  x7`). El contador se reinicia al cambiar el codigo o cuando
+  hay una pausa mayor a la configurada.
+- Decodifica **que boton esta pulsado** segun las estructuras de `rf_remotes.h`:
+  - `4 canales`: botones `D0`-`D3` (Ch4.Dat)
+  - `8 canales`: botones `1`-`8` (Ch8.Dat)
+  - `6 canales / iRF`: `D0 (pause)` ... `D5 (vol+)` (Dat12 = DatHi:DatLo)
+  - `crudo`: muestra el byte de datos en binario sin interpretar
+- Muestra la direccion del mando segun el tipo (16 bits en 4/8ch, 12 bits en 6ch).
+
+Instalacion:
+
+1. Logic 2 → **Extensions** → **Create Extension** → **Load existing extension**.
+2. Seleccionar `hla/extension.json`.
+3. Agregar el analizador **"RF Pulsaciones"** y elegir como input el analizador
+   **"RF 24 bits + Sync (EV1527/PT2260)"**.
+
+> Importante: el LLA tiene que estar con **Orden de bits = rf_library** (el default),
+> porque el mapeo de botones sigue las estructuras del PIC.
 
 ## Tests
 
@@ -102,6 +133,7 @@ src/RFAnalyzer.*                maquina de estados de decodificacion
 src/RFAnalyzerSettings.*        ajustes (canal, pulso minimo, orden de bits, bits en tabla)
 src/RFAnalyzerResults.*         burbujas, tabla y export CSV
 src/RFSimulationDataGenerator.* señal simulada para el modo demo
+hla/                            HLA "RF Pulsaciones" (agrupado e interpretacion de botones)
 tests/                          tests con el harness del SDK
 docs/PROTOCOLO.md               detalle del protocolo investigado
 AnalyzerSDK/                    SDK oficial de Saleae (vendored)

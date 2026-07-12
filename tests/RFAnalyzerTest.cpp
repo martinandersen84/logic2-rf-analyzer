@@ -179,6 +179,58 @@ void testDecodeMsbFirstOrder()
     std::cout << "testDecodeMsbFirstOrder ok" << std::endl;
 }
 
+void testUltimoBitUnoAntesDePausa()
+{
+    // El ultimo bit de la ultima trama de una rafaga queda con la parte baja
+    // estirada por la pausa entre rafagas. Si ese bit es un UNO, el duty queda
+    // dentro de la ventana de sync y no debe confundirse con un SYNC.
+    const U32 CODIGO_HI1 = 0xD63412; // bit 23 = 1 (Lo=0x12, Mi=0x34, Hi=0xD6)
+
+    Instance plugin( ANALYZER_NAME );
+    plugin.SetSampleRate( SAMPLE_RATE );
+
+    Channel chan = ConfigureAnalyzer( plugin, BYTE_ORDER_LIBRARY );
+
+    MockChannelData channelData( &plugin );
+    channelData.TestSetInitialBitState( BIT_LOW );
+
+    std::vector<double> intervals;
+    intervals.push_back( 20000 * US );
+
+    AppendTrama( intervals, CODIGO_HI1 );
+    intervals.back() += 60000 * US; // pausa entre rafagas: estira el low del ultimo bit
+
+    AppendTrama( intervals, CODIGO ); // segunda rafaga
+    intervals.push_back( 382 * US ); // pulso final para cerrar el ultimo bit
+
+    channelData.TestAppendIntervals( SAMPLE_RATE, 0.0, intervals );
+    channelData.ResetCurrentSample();
+    plugin.SetChannelData( chan, &channelData );
+
+    TEST_VERIFY_EQ( plugin.RunAnalyzerWorker(), Instance::WorkerRanOutOfData );
+
+    MockResultData* results = MockResultData::MockFromResults( plugin.GetResults() );
+
+    // las dos tramas completas: 2 x (1 sync + 3 bytes), sin syncs falsos
+    TEST_VERIFY_EQ( results->TotalFrameCount(), 8 );
+    TEST_VERIFY_EQ( results->TotalPacketCount(), 2 );
+
+    const U64 esperados_1[ 3 ] = { 0x12, 0x34, 0xD6 };
+    const U64 esperados_2[ 3 ] = { 0x12, 0x34, 0x56 };
+    for( U64 b = 0; b < 3; b++ )
+    {
+        const Frame& byte_1 = results->GetFrame( 1 + b );
+        TEST_VERIFY_EQ( byte_1.mType, RF_BYTE );
+        TEST_VERIFY_EQ( byte_1.mData1, esperados_1[ b ] );
+
+        const Frame& byte_2 = results->GetFrame( 5 + b );
+        TEST_VERIFY_EQ( byte_2.mType, RF_BYTE );
+        TEST_VERIFY_EQ( byte_2.mData1, esperados_2[ b ] );
+    }
+
+    std::cout << "testUltimoBitUnoAntesDePausa ok" << std::endl;
+}
+
 void testRuidoDescartaTrama()
 {
     Instance plugin( ANALYZER_NAME );
@@ -249,6 +301,7 @@ int main( int argc, char* argv[] )
 {
     testDecodeLibraryOrder();
     testDecodeMsbFirstOrder();
+    testUltimoBitUnoAntesDePausa();
     testRuidoDescartaTrama();
 
     std::cout << "todos los tests ok" << std::endl;
