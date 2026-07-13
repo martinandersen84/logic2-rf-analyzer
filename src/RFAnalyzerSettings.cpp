@@ -2,39 +2,39 @@
 #include <AnalyzerHelpers.h>
 
 RFAnalyzerSettings::RFAnalyzerSettings()
-    : mInputChannel( UNDEFINED_CHANNEL ), mMinPulseUs( 300 ), mByteOrder( BYTE_ORDER_LIBRARY ), mBitsEnTabla( true )
+    : mInputChannel( UNDEFINED_CHANNEL ), mMinPulseUs( 300 ), mByteOrder( BYTE_ORDER_LIBRARY ), mBitsInTable( true )
 {
     mInputChannelInterface.reset( new AnalyzerSettingInterfaceChannel() );
-    mInputChannelInterface->SetTitleAndTooltip( "RF", "Canal con la salida de datos del receptor RF" );
+    mInputChannelInterface->SetTitleAndTooltip( "RF", "Channel with the RF receiver data output" );
     mInputChannelInterface->SetChannel( mInputChannel );
 
     mMinPulseInterface.reset( new AnalyzerSettingInterfaceInteger() );
-    mMinPulseInterface->SetTitleAndTooltip( "Pulso minimo (uS)",
-                                            "Periodo minimo de un pulso valido en microsegundos. "
-                                            "Pulsos mas cortos se descartan como ruido. rf_library usa 300uS." );
+    mMinPulseInterface->SetTitleAndTooltip( "Min pulse (us)",
+                                            "Minimum period of a valid pulse in microseconds. "
+                                            "Shorter pulses are discarded as noise. rf_library uses 300us." );
     mMinPulseInterface->SetMin( 20 );
     mMinPulseInterface->SetMax( 100000 );
     mMinPulseInterface->SetInteger( mMinPulseUs );
 
     mByteOrderInterface.reset( new AnalyzerSettingInterfaceNumberList() );
-    mByteOrderInterface->SetTitleAndTooltip( "Orden de bits", "Como se arma cada byte a partir de los bits recibidos" );
-    mByteOrderInterface->AddNumber( BYTE_ORDER_LIBRARY, "rf_library (primer bit = LSB)",
-                                    "Igual que rfBuffer.Bytes.Lo/Mi/Hi de la libreria rf_library de IDEAA Lab" );
-    mByteOrderInterface->AddNumber( BYTE_ORDER_MSB_FIRST, "Orden de aire (primer bit = MSB)",
-                                    "El primer bit recibido es el bit mas significativo (estilo rc-switch / Flipper)" );
+    mByteOrderInterface->SetTitleAndTooltip( "Bit order", "How each byte is assembled from the received bits" );
+    mByteOrderInterface->AddNumber( BYTE_ORDER_LIBRARY, "rf_library (first bit = LSB)",
+                                    "Same as rfBuffer.Bytes.Lo/Mi/Hi in IDEAA Lab's rf_library" );
+    mByteOrderInterface->AddNumber( BYTE_ORDER_MSB_FIRST, "Over-the-air (first bit = MSB)",
+                                    "The first received bit is the most significant bit (rc-switch / Flipper style)" );
     mByteOrderInterface->SetNumber( mByteOrder );
 
-    mBitsEnTablaInterface.reset( new AnalyzerSettingInterfaceBool() );
-    mBitsEnTablaInterface->SetTitleAndTooltip( "Bits en la tabla", "" );
-    mBitsEnTablaInterface->SetCheckBoxText( "Mostrar cada bit como fila en la tabla de datos" );
-    mBitsEnTablaInterface->SetValue( mBitsEnTabla );
+    mBitsInTableInterface.reset( new AnalyzerSettingInterfaceBool() );
+    mBitsInTableInterface->SetTitleAndTooltip( "Bits in table", "" );
+    mBitsInTableInterface->SetCheckBoxText( "Show each bit as a row in the data table" );
+    mBitsInTableInterface->SetValue( mBitsInTable );
 
     AddInterface( mInputChannelInterface.get() );
     AddInterface( mMinPulseInterface.get() );
     AddInterface( mByteOrderInterface.get() );
-    AddInterface( mBitsEnTablaInterface.get() );
+    AddInterface( mBitsInTableInterface.get() );
 
-    AddExportOption( 0, "Exportar como archivo text/csv" );
+    AddExportOption( 0, "Export as text/csv file" );
     AddExportExtension( 0, "text", "txt" );
     AddExportExtension( 0, "csv", "csv" );
 
@@ -51,7 +51,7 @@ bool RFAnalyzerSettings::SetSettingsFromInterfaces()
     mInputChannel = mInputChannelInterface->GetChannel();
     mMinPulseUs = mMinPulseInterface->GetInteger();
     mByteOrder = ( U32 )mByteOrderInterface->GetNumber();
-    mBitsEnTabla = mBitsEnTablaInterface->GetValue();
+    mBitsInTable = mBitsInTableInterface->GetValue();
 
     ClearChannels();
     AddChannel( mInputChannel, "RF", true );
@@ -64,7 +64,7 @@ void RFAnalyzerSettings::UpdateInterfacesFromSettings()
     mInputChannelInterface->SetChannel( mInputChannel );
     mMinPulseInterface->SetInteger( mMinPulseUs );
     mByteOrderInterface->SetNumber( mByteOrder );
-    mBitsEnTablaInterface->SetValue( mBitsEnTabla );
+    mBitsInTableInterface->SetValue( mBitsInTable );
 }
 
 void RFAnalyzerSettings::LoadSettings( const char* settings )
@@ -75,7 +75,7 @@ void RFAnalyzerSettings::LoadSettings( const char* settings )
     text_archive >> mInputChannel;
     text_archive >> mMinPulseUs;
     text_archive >> mByteOrder;
-    text_archive >> mBitsEnTabla;
+    text_archive >> mBitsInTable;
 
     ClearChannels();
     AddChannel( mInputChannel, "RF", true );
@@ -90,7 +90,7 @@ const char* RFAnalyzerSettings::SaveSettings()
     text_archive << mInputChannel;
     text_archive << mMinPulseUs;
     text_archive << mByteOrder;
-    text_archive << mBitsEnTabla;
+    text_archive << mBitsInTable;
 
     return SetReturnString( text_archive.GetString() );
 }

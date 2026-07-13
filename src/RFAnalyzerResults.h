@@ -3,11 +3,11 @@
 
 #include <AnalyzerResults.h>
 
-// Tipos de frame que genera el analizador (campo mType de Frame)
+// Frame types produced by the analyzer (Frame.mType field)
 enum RFFrameType
 {
-    RF_SYNC = 0, // pulso de sincronismo. mData1 = periodo del pulso en uS
-    RF_BYTE = 1  // byte completo (8 bits). mData1 = valor del byte, mData2 = indice (0=Lo, 1=Mi, 2=Hi)
+    RF_SYNC = 0, // sync pulse. mData1 = pulse period in us
+    RF_BYTE = 1  // complete byte (8 bits). mData1 = byte value, mData2 = index (0=Lo, 1=Mi, 2=Hi)
 };
 
 class RFAnalyzer;
@@ -29,13 +29,13 @@ class RFAnalyzerResults : public AnalyzerResults
     static const char* ByteName( U64 index );
     static void ByteToBinaryString( U8 value, char* result, U32 result_max_length );
 
-    // convierte una pareja de bits (en orden de recepcion) a su simbolo trinario
-    // segun la convencion PT2262: 00 = '0', 11 = '1', 01 = 'F' (pin flotando)
-    static char ParTrinario( U8 primero, U8 segundo );
+    // converts a bit pair (in reception order) to its ternary symbol using the
+    // PT2262 convention: 00 = '0', 11 = '1', 01 = 'F' (floating pin)
+    static char BitPairToTernary( U8 first, U8 second );
 
-    // arma la cadena de 12 simbolos trinarios de una trama a partir de sus 3 bytes,
-    // deshaciendo el orden de bits con el que se armaron. result: minimo 13 chars
-    static void TrinarioDeBytes( const U8 bytes[ 3 ], U32 byte_order, char* result );
+    // builds the 12-symbol ternary string of a frame from its 3 bytes, undoing the
+    // bit order they were assembled with. result: at least 13 chars
+    static void TernaryFromBytes( const U8 bytes[ 3 ], U32 byte_order, char* result );
 
   protected: // vars
     RFAnalyzerSettings* mSettings;

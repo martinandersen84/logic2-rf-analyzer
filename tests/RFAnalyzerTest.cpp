@@ -1,9 +1,9 @@
 /*
- * Tests del analizador RF usando el test harness del AnalyzerSDK.
+ * RF analyzer tests using the AnalyzerSDK test harness.
  *
- * Genera una señal simulada con los tiempos reales de rf_tx.c
- * (pulso corto 382uS, largo 1149uS, sync low 11904uS) y verifica que el
- * analizador decodifique los mismos bytes que decodificaria rf_library.
+ * Generates a simulated signal with the real rf_tx.c timings
+ * (short pulse 382us, long 1149us, sync low 11904us) and verifies that the
+ * analyzer decodes the same bytes rf_library would.
  */
 
 #include "TestInstance.h"
@@ -25,35 +25,35 @@ namespace
 const double US = 1e-6;
 const U64 SAMPLE_RATE = 500000; // 500 kHz
 
-const U32 CODIGO = 0x563412; // Lo=0x12, Mi=0x34, Hi=0x56 (convencion rf_library)
+const U32 CODE = 0x563412; // Lo=0x12, Mi=0x34, Hi=0x56 (rf_library convention)
 
 const char* ANALYZER_NAME = "RF 24 bits + Sync (EV1527/PT2260)";
 
-// agrega una trama completa (sync + 24 bits) a la lista de intervalos.
-// los intervalos alternan de estado empezando por la parte alta del sync.
-void AppendTrama( std::vector<double>& intervals, U32 codigo )
+// appends a complete frame (sync + 24 bits) to the interval list.
+// intervals alternate state starting with the high part of the sync.
+void AppendFrame( std::vector<double>& intervals, U32 code )
 {
     // SYNC
     intervals.push_back( 382 * US );
     intervals.push_back( 11904 * US );
 
-    // 24 bits, el bit i del codigo es el bit i recibido
+    // 24 bits, bit i of the code is received bit i
     for( int i = 0; i < 24; i++ )
     {
-        if( ( codigo >> i ) & 1 )
+        if( ( code >> i ) & 1 )
         {
-            intervals.push_back( 1149 * US ); // UNO: duty 75%
+            intervals.push_back( 1149 * US ); // ONE: duty 75%
             intervals.push_back( 382 * US );
         }
         else
         {
-            intervals.push_back( 382 * US ); // CERO: duty 25%
+            intervals.push_back( 382 * US ); // ZERO: duty 25%
             intervals.push_back( 1149 * US );
         }
     }
 }
 
-// configura el canal de entrada y (opcional) el orden de bits del analizador
+// configures the input channel and (optionally) the analyzer's bit order
 Channel ConfigureAnalyzer( Instance& plugin, U32 byte_order )
 {
     Channel chan( 0, 0, DIGITAL_CHANNEL );
@@ -62,13 +62,13 @@ Channel ConfigureAnalyzer( Instance& plugin, U32 byte_order )
     MockSettings* mock = MockSettings::MockFromSettings( settings );
 
     mock->GetSetting( "RF" )->mChannel = chan;
-    mock->GetSetting( "Orden de bits" )->SetNumberedListIndexByValue( byte_order );
+    mock->GetSetting( "Bit order" )->SetNumberedListIndexByValue( byte_order );
 
     settings->SetSettingsFromInterfaces();
     return chan;
 }
 
-// cuenta markers por tipo
+// counts markers by type
 U32 CountMarkers( MockResultData* results, AnalyzerResults::MarkerType type )
 {
     U32 count = 0;
@@ -91,10 +91,10 @@ void testDecodeLibraryOrder()
     channelData.TestSetInitialBitState( BIT_LOW );
 
     std::vector<double> intervals;
-    intervals.push_back( 20000 * US ); // silencio inicial
+    intervals.push_back( 20000 * US ); // initial silence
     for( int t = 0; t < 3; t++ )
-        AppendTrama( intervals, CODIGO );
-    intervals.push_back( 382 * US ); // pulso final para cerrar el ultimo bit
+        AppendFrame( intervals, CODE );
+    intervals.push_back( 382 * US ); // final pulse to close the last bit
 
     channelData.TestAppendIntervals( SAMPLE_RATE, 0.0, intervals );
     channelData.ResetCurrentSample();
@@ -104,36 +104,36 @@ void testDecodeLibraryOrder()
 
     MockResultData* results = MockResultData::MockFromResults( plugin.GetResults() );
 
-    // 3 tramas: cada una es 1 sync + 3 bytes
+    // 3 frames: each is 1 sync + 3 bytes
     TEST_VERIFY_EQ( results->TotalFrameCount(), 12 );
 
-    const U64 bytes_esperados[ 3 ] = { 0x12, 0x34, 0x56 };
+    const U64 expected_bytes[ 3 ] = { 0x12, 0x34, 0x56 };
 
-    for( U64 trama = 0; trama < 3; trama++ )
+    for( U64 frame = 0; frame < 3; frame++ )
     {
-        const Frame& sync = results->GetFrame( trama * 4 );
+        const Frame& sync = results->GetFrame( frame * 4 );
         TEST_VERIFY_EQ( sync.mType, RF_SYNC );
-        // periodo del sync: 382 + 11904 = 12286 uS (con tolerancia por redondeo de muestras)
+        // sync period: 382 + 11904 = 12286 us (with tolerance for sample rounding)
         TEST_VERIFY( sync.mData1 > 12280 && sync.mData1 < 12292 );
 
         for( U64 b = 0; b < 3; b++ )
         {
-            const Frame& byte_frame = results->GetFrame( trama * 4 + 1 + b );
+            const Frame& byte_frame = results->GetFrame( frame * 4 + 1 + b );
             TEST_VERIFY_EQ( byte_frame.mType, RF_BYTE );
             TEST_VERIFY_EQ( byte_frame.mData2, b );
-            TEST_VERIFY_EQ( byte_frame.mData1, bytes_esperados[ b ] );
+            TEST_VERIFY_EQ( byte_frame.mData1, expected_bytes[ b ] );
         }
     }
 
-    // markers: por trama 1 Start + 24 bits. 0x563412 tiene 9 unos y 15 ceros
+    // markers: per frame 1 Start + 24 bits. 0x563412 has 9 ones and 15 zeros
     TEST_VERIFY_EQ( CountMarkers( results, AnalyzerResults::Start ), 3 );
     TEST_VERIFY_EQ( CountMarkers( results, AnalyzerResults::One ), 27 );
     TEST_VERIFY_EQ( CountMarkers( results, AnalyzerResults::Zero ), 45 );
 
-    // una trama completa = un packet
+    // one complete frame = one packet
     TEST_VERIFY_EQ( results->TotalPacketCount(), 3 );
 
-    // texto de burbuja del primer byte (frame 1): "Lo: 0x12 [00010010]"
+    // bubble text of the first byte (frame 1): "Lo: 0x12 [00010010]"
     plugin.GenerateBubbleText( 1, chan, Hexadecimal );
     TEST_VERIFY( results->TotalStringCount() >= 3 );
     TEST_VERIFY_EQ_CHARS( results->GetString( results->TotalStringCount() - 1 ).c_str(), "Lo: 0x12 [00010010]" );
@@ -153,7 +153,7 @@ void testDecodeMsbFirstOrder()
 
     std::vector<double> intervals;
     intervals.push_back( 20000 * US );
-    AppendTrama( intervals, CODIGO );
+    AppendFrame( intervals, CODE );
     intervals.push_back( 382 * US );
 
     channelData.TestAppendIntervals( SAMPLE_RATE, 0.0, intervals );
@@ -166,25 +166,25 @@ void testDecodeMsbFirstOrder()
 
     TEST_VERIFY_EQ( results->TotalFrameCount(), 4 );
 
-    // con el primer bit como MSB los bytes quedan con los bits invertidos:
+    // with the first bit as MSB the bytes come out bit-reversed:
     // 0x12 -> 0x48, 0x34 -> 0x2C, 0x56 -> 0x6A
-    const U64 bytes_esperados[ 3 ] = { 0x48, 0x2C, 0x6A };
+    const U64 expected_bytes[ 3 ] = { 0x48, 0x2C, 0x6A };
     for( U64 b = 0; b < 3; b++ )
     {
         const Frame& byte_frame = results->GetFrame( 1 + b );
         TEST_VERIFY_EQ( byte_frame.mType, RF_BYTE );
-        TEST_VERIFY_EQ( byte_frame.mData1, bytes_esperados[ b ] );
+        TEST_VERIFY_EQ( byte_frame.mData1, expected_bytes[ b ] );
     }
 
     std::cout << "testDecodeMsbFirstOrder ok" << std::endl;
 }
 
-void testUltimoBitUnoAntesDePausa()
+void testTrailingOneBeforePause()
 {
-    // El ultimo bit de la ultima trama de una rafaga queda con la parte baja
-    // estirada por la pausa entre rafagas. Si ese bit es un UNO, el duty queda
-    // dentro de la ventana de sync y no debe confundirse con un SYNC.
-    const U32 CODIGO_HI1 = 0xD63412; // bit 23 = 1 (Lo=0x12, Mi=0x34, Hi=0xD6)
+    // The last bit of the last frame of a burst gets its low part stretched by
+    // the pause between bursts. If that bit is a ONE, its duty falls inside the
+    // sync window and must not be mistaken for a SYNC.
+    const U32 CODE_HI1 = 0xD63412; // bit 23 = 1 (Lo=0x12, Mi=0x34, Hi=0xD6)
 
     Instance plugin( ANALYZER_NAME );
     plugin.SetSampleRate( SAMPLE_RATE );
@@ -197,11 +197,11 @@ void testUltimoBitUnoAntesDePausa()
     std::vector<double> intervals;
     intervals.push_back( 20000 * US );
 
-    AppendTrama( intervals, CODIGO_HI1 );
-    intervals.back() += 60000 * US; // pausa entre rafagas: estira el low del ultimo bit
+    AppendFrame( intervals, CODE_HI1 );
+    intervals.back() += 60000 * US; // pause between bursts: stretches the last bit's low part
 
-    AppendTrama( intervals, CODIGO ); // segunda rafaga
-    intervals.push_back( 382 * US ); // pulso final para cerrar el ultimo bit
+    AppendFrame( intervals, CODE ); // second burst
+    intervals.push_back( 382 * US ); // final pulse to close the last bit
 
     channelData.TestAppendIntervals( SAMPLE_RATE, 0.0, intervals );
     channelData.ResetCurrentSample();
@@ -211,27 +211,27 @@ void testUltimoBitUnoAntesDePausa()
 
     MockResultData* results = MockResultData::MockFromResults( plugin.GetResults() );
 
-    // las dos tramas completas: 2 x (1 sync + 3 bytes), sin syncs falsos
+    // both complete frames: 2 x (1 sync + 3 bytes), no false syncs
     TEST_VERIFY_EQ( results->TotalFrameCount(), 8 );
     TEST_VERIFY_EQ( results->TotalPacketCount(), 2 );
 
-    const U64 esperados_1[ 3 ] = { 0x12, 0x34, 0xD6 };
-    const U64 esperados_2[ 3 ] = { 0x12, 0x34, 0x56 };
+    const U64 expected_1[ 3 ] = { 0x12, 0x34, 0xD6 };
+    const U64 expected_2[ 3 ] = { 0x12, 0x34, 0x56 };
     for( U64 b = 0; b < 3; b++ )
     {
         const Frame& byte_1 = results->GetFrame( 1 + b );
         TEST_VERIFY_EQ( byte_1.mType, RF_BYTE );
-        TEST_VERIFY_EQ( byte_1.mData1, esperados_1[ b ] );
+        TEST_VERIFY_EQ( byte_1.mData1, expected_1[ b ] );
 
         const Frame& byte_2 = results->GetFrame( 5 + b );
         TEST_VERIFY_EQ( byte_2.mType, RF_BYTE );
-        TEST_VERIFY_EQ( byte_2.mData1, esperados_2[ b ] );
+        TEST_VERIFY_EQ( byte_2.mData1, expected_2[ b ] );
     }
 
-    std::cout << "testUltimoBitUnoAntesDePausa ok" << std::endl;
+    std::cout << "testTrailingOneBeforePause ok" << std::endl;
 }
 
-void testRuidoDescartaTrama()
+void testNoiseDiscardsFrame()
 {
     Instance plugin( ANALYZER_NAME );
     plugin.SetSampleRate( SAMPLE_RATE );
@@ -244,9 +244,9 @@ void testRuidoDescartaTrama()
     std::vector<double> intervals;
     intervals.push_back( 20000 * US );
 
-    AppendTrama( intervals, CODIGO ); // trama 1: completa
+    AppendFrame( intervals, CODE ); // frame 1: complete
 
-    // trama 2: sync + 4 bits + glitch de ruido (periodo 230uS < pulso minimo)
+    // frame 2: sync + 4 bits + noise glitch (period 230us < min pulse)
     intervals.push_back( 382 * US );
     intervals.push_back( 11904 * US );
     for( int i = 0; i < 4; i++ )
@@ -256,13 +256,13 @@ void testRuidoDescartaTrama()
     }
     intervals.push_back( 30 * US ); // glitch
     intervals.push_back( 200 * US );
-    for( int i = 0; i < 20; i++ ) // el resto de la trama debe ignorarse
+    for( int i = 0; i < 20; i++ ) // the rest of the frame must be ignored
     {
         intervals.push_back( 382 * US );
         intervals.push_back( 1149 * US );
     }
 
-    AppendTrama( intervals, CODIGO ); // trama 3: completa
+    AppendFrame( intervals, CODE ); // frame 3: complete
 
     intervals.push_back( 382 * US );
 
@@ -274,25 +274,25 @@ void testRuidoDescartaTrama()
 
     MockResultData* results = MockResultData::MockFromResults( plugin.GetResults() );
 
-    // tramas 1 y 3 completas (4 frames c/u), trama 2 solo el sync
+    // frames 1 and 3 complete (4 frames each), frame 2 only the sync
     TEST_VERIFY_EQ( results->TotalFrameCount(), 9 );
     TEST_VERIFY_EQ( results->TotalPacketCount(), 2 );
 
-    // los bytes decodificados siguen siendo los correctos
-    U32 bytes_vistos = 0;
+    // the decoded bytes are still correct
+    U32 bytes_seen = 0;
     for( U64 i = 0; i < results->TotalFrameCount(); i++ )
     {
         const Frame& f = results->GetFrame( i );
         if( f.mType == RF_BYTE )
         {
-            const U64 esperados[ 3 ] = { 0x12, 0x34, 0x56 };
-            TEST_VERIFY_EQ( f.mData1, esperados[ f.mData2 ] );
-            bytes_vistos++;
+            const U64 expected[ 3 ] = { 0x12, 0x34, 0x56 };
+            TEST_VERIFY_EQ( f.mData1, expected[ f.mData2 ] );
+            bytes_seen++;
         }
     }
-    TEST_VERIFY_EQ( bytes_vistos, 6 );
+    TEST_VERIFY_EQ( bytes_seen, 6 );
 
-    std::cout << "testRuidoDescartaTrama ok" << std::endl;
+    std::cout << "testNoiseDiscardsFrame ok" << std::endl;
 }
 
 } // namespace
@@ -301,9 +301,9 @@ int main( int argc, char* argv[] )
 {
     testDecodeLibraryOrder();
     testDecodeMsbFirstOrder();
-    testUltimoBitUnoAntesDePausa();
-    testRuidoDescartaTrama();
+    testTrailingOneBeforePause();
+    testNoiseDiscardsFrame();
 
-    std::cout << "todos los tests ok" << std::endl;
+    std::cout << "all tests ok" << std::endl;
     return EXIT_SUCCESS;
 }

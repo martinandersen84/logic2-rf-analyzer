@@ -1,27 +1,27 @@
 /*
- * Genera una señal RF simulada para probar el analizador sin hardware
- * (en Logic 2 usando el modo demo).
+ * Generates a simulated RF signal to test the analyzer without hardware
+ * (in Logic 2 using demo mode).
  *
- * Emite rafagas de 4 tramas [SYNC + 24 bits] con el codigo:
- *   Lo = 0x12, Mi = 0x34, Hi = 0x56  (convencion rf_library, primer bit = LSB)
- * y una pausa entre rafagas, como haria un mando a distancia real.
+ * Emits bursts of 4 frames [SYNC + 24 bits] with the code:
+ *   Lo = 0x12, Mi = 0x34, Hi = 0x56  (rf_library convention, first bit = LSB)
+ * and a pause between bursts, like a real remote control would.
  *
- * Tiempos tomados de rf_tx.c de la libreria rf_library:
- *   pulso corto = 382 uS, pulso largo = 1149 uS, sync low = 11904 uS
+ * Timings taken from rf_tx.c in rf_library:
+ *   short pulse = 382 us, long pulse = 1149 us, sync low = 11904 us
  */
 
 #include "RFSimulationDataGenerator.h"
 #include "RFAnalyzerSettings.h"
 #include <AnalyzerHelpers.h>
 
-// tiempos en uS (de rf_tx.c)
-#define T_CORTO 382
-#define T_LARGO 1149
+// timings in us (from rf_tx.c)
+#define T_SHORT 382
+#define T_LONG 1149
 #define T_SYNC_LOW 11904
-#define T_PAUSA_RAFAGA 60000 // pausa entre rafagas de tramas
+#define T_BURST_PAUSE 60000 // pause between frame bursts
 
-#define CODIGO_SIMULADO 0x563412 // bit i de este valor = bit i recibido (Lo=0x12, Mi=0x34, Hi=0x56)
-#define TRAMAS_POR_RAFAGA 4
+#define SIMULATED_CODE 0x563412 // bit i of this value = received bit i (Lo=0x12, Mi=0x34, Hi=0x56)
+#define FRAMES_PER_BURST 4
 
 RFSimulationDataGenerator::RFSimulationDataGenerator()
 {
@@ -40,7 +40,7 @@ void RFSimulationDataGenerator::Initialize( U32 simulation_sample_rate, RFAnalyz
     mRFSimulationData.SetSampleRate( simulation_sample_rate );
     mRFSimulationData.SetInitialBitState( BIT_LOW );
 
-    // un poco de silencio inicial
+    // a bit of initial silence
     mRFSimulationData.Advance( UsToSamples( 20000 ) );
 }
 
@@ -51,7 +51,7 @@ U32 RFSimulationDataGenerator::UsToSamples( U32 us )
 
 void RFSimulationDataGenerator::SendPulse( U32 high_us, U32 low_us )
 {
-    // la señal esta en LOW; genera la parte alta y luego la baja
+    // the signal is LOW; generate the high part and then the low part
     mRFSimulationData.Transition(); // LOW -> HIGH
     mRFSimulationData.Advance( UsToSamples( high_us ) );
     mRFSimulationData.Transition(); // HIGH -> LOW
@@ -60,23 +60,23 @@ void RFSimulationDataGenerator::SendPulse( U32 high_us, U32 low_us )
 
 void RFSimulationDataGenerator::CreateBurst()
 {
-    for( U32 trama = 0; trama < TRAMAS_POR_RAFAGA; trama++ )
+    for( U32 frame = 0; frame < FRAMES_PER_BURST; frame++ )
     {
-        // SYNC al principio de cada trama (como los mandos learning code)
-        SendPulse( T_CORTO, T_SYNC_LOW );
+        // SYNC at the start of each frame (like learning-code remotes)
+        SendPulse( T_SHORT, T_SYNC_LOW );
 
-        // 24 bits de datos
+        // 24 data bits
         for( U32 i = 0; i < 24; i++ )
         {
-            if( ( CODIGO_SIMULADO >> i ) & 1 )
-                SendPulse( T_LARGO, T_CORTO ); // UNO: duty 75%
+            if( ( SIMULATED_CODE >> i ) & 1 )
+                SendPulse( T_LONG, T_SHORT ); // ONE: duty 75%
             else
-                SendPulse( T_CORTO, T_LARGO ); // CERO: duty 25%
+                SendPulse( T_SHORT, T_LONG ); // ZERO: duty 25%
         }
     }
 
-    // pausa entre rafagas
-    mRFSimulationData.Advance( UsToSamples( T_PAUSA_RAFAGA ) );
+    // pause between bursts
+    mRFSimulationData.Advance( UsToSamples( T_BURST_PAUSE ) );
 }
 
 U32 RFSimulationDataGenerator::GenerateSimulationData( U64 largest_sample_requested, U32 sample_rate,

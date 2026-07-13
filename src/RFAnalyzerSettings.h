@@ -5,11 +5,11 @@
 #include <AnalyzerTypes.h>
 #include <memory>
 
-// Orden en el que se arma cada byte a partir de los bits recibidos
+// Order in which each byte is assembled from the received bits
 enum RFByteOrder
 {
-    BYTE_ORDER_LIBRARY = 0,   // primer bit recibido = LSB (igual que rf_library / rfBuffer.Bytes)
-    BYTE_ORDER_MSB_FIRST = 1  // primer bit recibido = MSB (orden "de aire", estilo rc-switch)
+    BYTE_ORDER_LIBRARY = 0,   // first received bit = LSB (same as rf_library / rfBuffer.Bytes)
+    BYTE_ORDER_MSB_FIRST = 1  // first received bit = MSB ("over-the-air" order, rc-switch style)
 };
 
 class RFAnalyzerSettings : public AnalyzerSettings
@@ -24,15 +24,15 @@ class RFAnalyzerSettings : public AnalyzerSettings
     virtual const char* SaveSettings();
 
     Channel mInputChannel;
-    U32 mMinPulseUs;    // periodo minimo de un pulso valido, en uS (rechazo de ruido)
+    U32 mMinPulseUs;    // minimum period of a valid pulse, in us (noise rejection)
     U32 mByteOrder;     // RFByteOrder
-    bool mBitsEnTabla;  // emitir un FrameV2 por cada bit en la tabla de datos
+    bool mBitsInTable;  // emit one FrameV2 per bit in the data table
 
   protected:
     std::unique_ptr<AnalyzerSettingInterfaceChannel> mInputChannelInterface;
     std::unique_ptr<AnalyzerSettingInterfaceInteger> mMinPulseInterface;
     std::unique_ptr<AnalyzerSettingInterfaceNumberList> mByteOrderInterface;
-    std::unique_ptr<AnalyzerSettingInterfaceBool> mBitsEnTablaInterface;
+    std::unique_ptr<AnalyzerSettingInterfaceBool> mBitsInTableInterface;
 };
 
 #endif // RF_ANALYZER_SETTINGS

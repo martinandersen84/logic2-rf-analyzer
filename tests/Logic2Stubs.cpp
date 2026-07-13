@@ -1,7 +1,7 @@
 /*
- * Stubs de las APIs de Logic 2 (FrameV2) que el testlib del SDK no implementa.
- * Los tests verifican la decodificacion a traves de los Frame V1 y los markers;
- * los FrameV2 llevan los mismos valores, asi que aca son no-ops.
+ * Stubs for the Logic 2 APIs (FrameV2) that the SDK testlib does not implement.
+ * The tests verify decoding through the V1 Frames and the markers; the FrameV2
+ * objects carry the same values, so here they are no-ops.
  */
 
 #include <Analyzer.h>

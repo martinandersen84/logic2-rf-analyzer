@@ -1,13 +1,13 @@
 {
-    "name": "RF Pulsaciones (EV1527/PT2260)",
+    "name": "RF Decoder",
     "apiVersion": "1.0.0",
     "author": "Martin Andersen - IDEAA Lab",
-    "version": "0.1.0",
-    "description": "Capa de interpretacion sobre el analizador RF 24 bits + Sync: agrupa tramas repetidas en pulsaciones y decodifica el boton segun rf_remotes.h de rf_library.",
+    "version": "0.2.0",
+    "description": "Decodes RF signals from most common chinese decoders like ev1527 and pt2260",
     "extensions": {
-        "RF Pulsaciones": {
+        "RF Decoder": {
             "type": "HighLevelAnalyzer",
-            "entryPoint": "rf_pulsaciones.RFPulsaciones"
+            "entryPoint": "rf_decoder.RFDecoder"
         }
     }
 }

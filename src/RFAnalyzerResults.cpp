@@ -31,18 +31,18 @@ const char* RFAnalyzerResults::ByteName( U64 index )
     }
 }
 
-char RFAnalyzerResults::ParTrinario( U8 primero, U8 segundo )
+char RFAnalyzerResults::BitPairToTernary( U8 first, U8 second )
 {
-    if( primero == 0 && segundo == 0 )
+    if( first == 0 && second == 0 )
         return '0';
-    if( primero == 1 && segundo == 1 )
+    if( first == 1 && second == 1 )
         return '1';
-    if( primero == 0 && segundo == 1 )
+    if( first == 0 && second == 1 )
         return 'F';
     return '?';
 }
 
-void RFAnalyzerResults::TrinarioDeBytes( const U8 bytes[ 3 ], U32 byte_order, char* result )
+void RFAnalyzerResults::TernaryFromBytes( const U8 bytes[ 3 ], U32 byte_order, char* result )
 {
     U8 bits[ 24 ];
     for( U32 b = 0; b < 3; b++ )
@@ -50,14 +50,14 @@ void RFAnalyzerResults::TrinarioDeBytes( const U8 bytes[ 3 ], U32 byte_order, ch
         for( U32 j = 0; j < 8; j++ )
         {
             if( byte_order == BYTE_ORDER_LIBRARY )
-                bits[ b * 8 + j ] = ( bytes[ b ] >> j ) & 1; // bit j del byte = bit j recibido
+                bits[ b * 8 + j ] = ( bytes[ b ] >> j ) & 1; // byte bit j = received bit j
             else
-                bits[ b * 8 + j ] = ( bytes[ b ] >> ( 7 - j ) ) & 1; // primer bit recibido = MSB
+                bits[ b * 8 + j ] = ( bytes[ b ] >> ( 7 - j ) ) & 1; // first received bit = MSB
         }
     }
 
     for( U32 p = 0; p < 12; p++ )
-        result[ p ] = ParTrinario( bits[ p * 2 ], bits[ p * 2 + 1 ] );
+        result[ p ] = BitPairToTernary( bits[ p * 2 ], bits[ p * 2 + 1 ] );
     result[ 12 ] = 0;
 }
 
@@ -82,31 +82,31 @@ void RFAnalyzerResults::GenerateBubbleText( U64 frame_index, Channel& channel, D
 
     if( frame.mType == RF_SYNC )
     {
-        char periodo[ 32 ];
-        snprintf( periodo, sizeof( periodo ), "SYNC (%llu uS)", ( unsigned long long )frame.mData1 );
+        char period[ 32 ];
+        snprintf( period, sizeof( period ), "SYNC (%llu us)", ( unsigned long long )frame.mData1 );
 
         AddResultString( "S" );
         AddResultString( "SYNC" );
-        AddResultString( periodo );
+        AddResultString( period );
     }
     else // RF_BYTE
     {
-        char numero[ 64 ];
-        AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, numero, sizeof( numero ) );
+        char number[ 64 ];
+        AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, number, sizeof( number ) );
 
-        char binario[ 9 ];
-        ByteToBinaryString( ( U8 )frame.mData1, binario, sizeof( binario ) );
+        char binary[ 9 ];
+        ByteToBinaryString( ( U8 )frame.mData1, binary, sizeof( binary ) );
 
-        const char* nombre = ByteName( frame.mData2 );
+        const char* name = ByteName( frame.mData2 );
 
-        char corto[ 80 ];
-        char largo[ 96 ];
-        snprintf( corto, sizeof( corto ), "%s: %s", nombre, numero );
-        snprintf( largo, sizeof( largo ), "%s: %s [%s]", nombre, numero, binario );
+        char short_text[ 80 ];
+        char long_text[ 96 ];
+        snprintf( short_text, sizeof( short_text ), "%s: %s", name, number );
+        snprintf( long_text, sizeof( long_text ), "%s: %s [%s]", name, number, binary );
 
-        AddResultString( numero );
-        AddResultString( corto );
-        AddResultString( largo );
+        AddResultString( number );
+        AddResultString( short_text );
+        AddResultString( long_text );
     }
 }
 
@@ -117,14 +117,14 @@ void RFAnalyzerResults::GenerateExportFile( const char* file, DisplayBase displa
     U64 trigger_sample = mAnalyzer->GetTriggerSample();
     U32 sample_rate = mAnalyzer->GetSampleRate();
 
-    file_stream << "Tiempo [s],Lo,Mi,Hi,Addr,Dat,Trinario" << std::endl;
+    file_stream << "Time [s],Lo,Mi,Hi,Addr,Dat,Ternary" << std::endl;
 
     U64 num_frames = GetNumFrames();
 
-    // los bytes llegan en orden Lo, Mi, Hi; al completar Hi se exporta la trama entera
-    bool tiene_lo = false, tiene_mi = false;
-    U64 valor_lo = 0, valor_mi = 0;
-    U64 muestra_inicio_trama = 0;
+    // bytes arrive in Lo, Mi, Hi order; the whole frame is exported once Hi is complete
+    bool has_lo = false, has_mi = false;
+    U64 value_lo = 0, value_mi = 0;
+    U64 frame_start_sample = 0;
 
     for( U64 i = 0; i < num_frames; i++ )
     {
@@ -132,8 +132,8 @@ void RFAnalyzerResults::GenerateExportFile( const char* file, DisplayBase displa
 
         if( frame.mType == RF_SYNC )
         {
-            tiene_lo = false;
-            tiene_mi = false;
+            has_lo = false;
+            has_mi = false;
             continue;
         }
 
@@ -141,37 +141,37 @@ void RFAnalyzerResults::GenerateExportFile( const char* file, DisplayBase displa
         {
             if( frame.mData2 == 0 )
             {
-                valor_lo = frame.mData1;
-                muestra_inicio_trama = frame.mStartingSampleInclusive;
-                tiene_lo = true;
+                value_lo = frame.mData1;
+                frame_start_sample = frame.mStartingSampleInclusive;
+                has_lo = true;
             }
-            else if( frame.mData2 == 1 && tiene_lo )
+            else if( frame.mData2 == 1 && has_lo )
             {
-                valor_mi = frame.mData1;
-                tiene_mi = true;
+                value_mi = frame.mData1;
+                has_mi = true;
             }
-            else if( frame.mData2 == 2 && tiene_lo && tiene_mi )
+            else if( frame.mData2 == 2 && has_lo && has_mi )
             {
-                char tiempo[ 128 ];
-                AnalyzerHelpers::GetTimeString( muestra_inicio_trama, trigger_sample, sample_rate, tiempo, sizeof( tiempo ) );
+                char time[ 128 ];
+                AnalyzerHelpers::GetTimeString( frame_start_sample, trigger_sample, sample_rate, time, sizeof( time ) );
 
                 char lo_str[ 64 ], mi_str[ 64 ], hi_str[ 64 ], addr_str[ 64 ], dat_str[ 64 ];
-                U64 addr = ( valor_mi << 8 ) | valor_lo;
-                AnalyzerHelpers::GetNumberString( valor_lo, display_base, 8, lo_str, sizeof( lo_str ) );
-                AnalyzerHelpers::GetNumberString( valor_mi, display_base, 8, mi_str, sizeof( mi_str ) );
+                U64 addr = ( value_mi << 8 ) | value_lo;
+                AnalyzerHelpers::GetNumberString( value_lo, display_base, 8, lo_str, sizeof( lo_str ) );
+                AnalyzerHelpers::GetNumberString( value_mi, display_base, 8, mi_str, sizeof( mi_str ) );
                 AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, hi_str, sizeof( hi_str ) );
                 AnalyzerHelpers::GetNumberString( addr, display_base, 16, addr_str, sizeof( addr_str ) );
                 AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, dat_str, sizeof( dat_str ) );
 
-                U8 bytes_trama[ 3 ] = { ( U8 )valor_lo, ( U8 )valor_mi, ( U8 )frame.mData1 };
-                char trinario[ 13 ];
-                TrinarioDeBytes( bytes_trama, mSettings->mByteOrder, trinario );
+                U8 frame_bytes[ 3 ] = { ( U8 )value_lo, ( U8 )value_mi, ( U8 )frame.mData1 };
+                char ternary[ 13 ];
+                TernaryFromBytes( frame_bytes, mSettings->mByteOrder, ternary );
 
-                file_stream << tiempo << "," << lo_str << "," << mi_str << "," << hi_str << "," << addr_str << "," << dat_str
-                            << "," << trinario << std::endl;
+                file_stream << time << "," << lo_str << "," << mi_str << "," << hi_str << "," << addr_str << "," << dat_str
+                            << "," << ternary << std::endl;
 
-                tiene_lo = false;
-                tiene_mi = false;
+                has_lo = false;
+                has_mi = false;
             }
         }
 
@@ -196,28 +196,28 @@ void RFAnalyzerResults::GenerateFrameTabularText( U64 frame_index, DisplayBase d
     }
     else
     {
-        char numero[ 64 ];
-        AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, numero, sizeof( numero ) );
+        char number[ 64 ];
+        AnalyzerHelpers::GetNumberString( frame.mData1, display_base, 8, number, sizeof( number ) );
 
-        char binario[ 9 ];
-        ByteToBinaryString( ( U8 )frame.mData1, binario, sizeof( binario ) );
+        char binary[ 9 ];
+        ByteToBinaryString( ( U8 )frame.mData1, binary, sizeof( binary ) );
 
-        char texto[ 96 ];
-        snprintf( texto, sizeof( texto ), "%s: %s [%s]", ByteName( frame.mData2 ), numero, binario );
-        AddTabularText( texto );
+        char text[ 96 ];
+        snprintf( text, sizeof( text ), "%s: %s [%s]", ByteName( frame.mData2 ), number, binary );
+        AddTabularText( text );
     }
 }
 
 void RFAnalyzerResults::GeneratePacketTabularText( U64 packet_id, DisplayBase display_base )
 {
-    // no se usa
+    // unused
     ClearResultStrings();
-    AddResultString( "no se usa" );
+    AddResultString( "unused" );
 }
 
 void RFAnalyzerResults::GenerateTransactionTabularText( U64 transaction_id, DisplayBase display_base )
 {
-    // no se usa
+    // unused
     ClearResultStrings();
-    AddResultString( "no se usa" );
+    AddResultString( "unused" );
 }

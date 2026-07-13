@@ -6,10 +6,10 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# habilita FrameV2 (tabla de datos de Logic 2 y soporte para HLAs)
+# enable FrameV2 (Logic 2 data table and HLA support)
 add_definitions(-DLOGIC2)
 
-# SDK de Saleae incluido en la carpeta AnalyzerSDK (clonado de github.com/saleae/AnalyzerSDK)
+# Saleae SDK bundled in the AnalyzerSDK folder (cloned from github.com/saleae/AnalyzerSDK)
 find_package(AnalyzerSDK REQUIRED PATHS ${CMAKE_CURRENT_SOURCE_DIR}/AnalyzerSDK NO_DEFAULT_PATH)
 
 set(SOURCES
@@ -26,9 +26,9 @@ set(SOURCES
 add_library(RFAnalyzer SHARED ${SOURCES})
 target_link_libraries(RFAnalyzer PRIVATE Saleae::AnalyzerSDK)
 
-# Tests contra el test harness del SDK (no requieren Logic ni hardware):
+# Tests against the SDK test harness (no Logic app or hardware needed):
 #   cmake -B build -DRF_BUILD_TESTS=ON && cmake --build build && ctest --test-dir build
-option(RF_BUILD_TESTS "Compilar los tests del analizador" OFF)
+option(RF_BUILD_TESTS "Build the analyzer tests" OFF)
 if(RF_BUILD_TESTS)
     enable_testing()
     add_subdirectory(AnalyzerSDK/testlib)
