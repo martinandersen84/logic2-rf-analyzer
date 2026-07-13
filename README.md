@@ -31,13 +31,19 @@ signals from encoders like **EV1527 / PT2260 / PT2262 / PT2240B**: frames of
 
 ## Installation
 
-### Option A: prebuilt DLL (Windows x64)
+### Option A: prebuilt binary
 
-1. Download `RFAnalyzer.dll` from the [latest release](../../releases/latest).
+1. Download the archive for your platform from the [latest release](../../releases/latest)
+   (`RFAnalyzer-windows-x64`, `RFAnalyzer-linux-x64`, `RFAnalyzer-macos-arm64` or
+   `RFAnalyzer-macos-x64`) and extract the shared library
+   (`RFAnalyzer.dll` / `libRFAnalyzer.so` / `libRFAnalyzer.dylib`).
 2. Put it in any folder (e.g. `C:\SaleaeAnalyzers`).
 3. Open Logic 2 → **Edit → Settings** (`Ctrl+,`).
 4. Under **Custom Low Level Analyzers**, select that folder.
 5. Restart Logic 2.
+
+Release binaries are built automatically for Windows, Linux and macOS (arm64 + x64)
+by GitHub Actions on every tag.
 
 ### Option B: build from source
 

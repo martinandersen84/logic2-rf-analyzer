@@ -1,0 +1,84 @@
+name: build
+
+on:
+  push:
+    branches: [ master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            runner: windows-latest
+            cmake_extra: ""
+            artifact: build/Release/RFAnalyzer.dll
+          - name: linux-x64
+            runner: ubuntu-latest
+            cmake_extra: ""
+            artifact: build/libRFAnalyzer.so
+          - name: macos-arm64
+            runner: macos-14
+            cmake_extra: "-DCMAKE_OSX_ARCHITECTURES=arm64"
+            artifact: build/libRFAnalyzer.dylib
+          - name: macos-x64
+            runner: macos-13
+            cmake_extra: "-DCMAKE_OSX_ARCHITECTURES=x86_64"
+            artifact: build/libRFAnalyzer.dylib
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DRF_BUILD_TESTS=ON ${{ matrix.cmake_extra }}
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release
+
+      - name: Test
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir dist
+          cp "${{ matrix.artifact }}" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RFAnalyzer-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Zip each platform
+        shell: bash
+        run: |
+          cd artifacts
+          for d in */ ; do
+            name="${d%/}"
+            ( cd "$d" && zip -r "../${name}.zip" . )
+          done
+          ls -la
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.zip
