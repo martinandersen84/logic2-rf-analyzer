@@ -91,8 +91,11 @@ En `hla/` hay un **High Level Analyzer en Python** que se apila sobre el analiza
 las tramas crudas en informacion de mando a distancia:
 
 - Agrupa las tramas repetidas de un mismo codigo en una **pulsacion**, con contador de
-  repeticiones (`0x563412  D0  x7`). El contador se reinicia al cambiar el codigo o cuando
-  hay una pausa mayor a la configurada.
+  repeticiones y **tiempo total de la trama** (`0x563412  D0  x7  (49.03ms)`). El contador
+  se reinicia al cambiar el codigo o cuando hay una pausa mayor a la configurada.
+- Incluye el **SYNC como parte de la trama** (marca su inicio): cada pulsacion abarca
+  SYNC + 24 pulsos, y ese es el tiempo total que reporta (campos `duracion`, `duracion_us`
+  y `sync_us` en la tabla de datos).
 - Decodifica **que boton esta pulsado** segun las estructuras de `rf_remotes.h`:
   - `4 canales`: botones `D0`-`D3` (Ch4.Dat)
   - `8 canales`: botones `1`-`8` (Ch8.Dat)

@@ -10,6 +10,8 @@
 #     haber una pausa larga)
 #   - decodifica que boton esta pulsado segun las estructuras de mandos de
 #     rf_remotes.h de rf_library (4ch, 8ch, 6ch/iRF)
+#   - incluye el SYNC como parte de la trama (marca su inicio) y reporta el
+#     tiempo total de la trama = SYNC + 24 pulsos
 #
 # IMPORTANTE: el analizador de abajo (LLA) tiene que estar configurado con
 # "Orden de bits" = "rf_library (primer bit = LSB)", que es su valor por
@@ -62,6 +64,16 @@ def _entero(valor):
     return int(valor)
 
 
+def _formato_tiempo(segundos):
+    # duracion legible: us / ms / s segun la magnitud
+    us = segundos * 1e6
+    if us < 1000:
+        return '{:.0f}us'.format(us)
+    if us < 1e6:
+        return '{:.2f}ms'.format(us / 1000.0)
+    return '{:.3f}s'.format(segundos)
+
+
 class RFPulsaciones(HighLevelAnalyzer):
     tipo_de_mando = ChoicesSetting(choices=('4 canales', '8 canales', '6 canales / iRF', 'crudo'))
     separacion_pulsaciones_ms = NumberSetting(min_value=0, max_value=10000)
@@ -76,8 +88,22 @@ class RFPulsaciones(HighLevelAnalyzer):
         self._codigo_previo = None
         self._fin_previo = None
         self._veces = 0
+        self._inicio_sync = None  # inicio del SYNC que abre la trama en curso
+        self._sync_us = 0         # periodo del SYNC en uS
 
     def decode(self, frame):
+        # el SYNC forma parte de la trama y marca su inicio: lo guardamos para que
+        # la pulsacion arranque ahi y para poder medir el tiempo total
+        if frame.type == 'sync':
+            self._inicio_sync = frame.start_time
+            self._sync_us = _entero(frame.data.get('periodo_us', 0))
+            return None
+
+        # una trama que se descarto sin completar invalida el sync pendiente
+        if frame.type == 'incompleta':
+            self._inicio_sync = None
+            return None
+
         if frame.type != 'trama':
             return None
 
@@ -86,29 +112,39 @@ class RFPulsaciones(HighLevelAnalyzer):
         hi = _entero(frame.data['hi'])
         codigo = (hi << 16) | (mi << 8) | lo
 
+        # la trama va desde el SYNC (su inicio) hasta el ultimo bit
+        inicio = self._inicio_sync if self._inicio_sync is not None else frame.start_time
+        fin = frame.end_time
+        duracion_s = float(fin - inicio)  # 24 pulsos + sync
+
         # contador de repeticiones: se reinicia si cambia el codigo o si paso
         # demasiado tiempo desde la trama anterior (nueva pulsacion del boton)
         separacion_s = (self.separacion_pulsaciones_ms or SEPARACION_DEFAULT_MS) / 1000.0
         es_nueva = (
             codigo != self._codigo_previo
             or self._fin_previo is None
-            or float(frame.start_time - self._fin_previo) > separacion_s
+            or float(inicio - self._fin_previo) > separacion_s
         )
         self._veces = 1 if es_nueva else self._veces + 1
         self._codigo_previo = codigo
-        self._fin_previo = frame.end_time
+        self._fin_previo = fin
+        self._inicio_sync = None  # ya consumido
 
         boton, direccion = self._interpretar(lo, mi, hi)
 
-        resumen = '0x{:06X}  {}  x{}'.format(codigo, boton, self._veces)
+        duracion_txt = _formato_tiempo(duracion_s)
+        resumen = '0x{:06X}  {}  x{}  ({})'.format(codigo, boton, self._veces, duracion_txt)
 
-        return AnalyzerFrame('pulsacion', frame.start_time, frame.end_time, {
+        return AnalyzerFrame('pulsacion', inicio, fin, {
             'resumen': resumen,
             'codigo': '0x{:06X}'.format(codigo),
             'direccion': direccion,
             'boton': boton,
             'veces': self._veces,
             'trinario': str(frame.data.get('trinario', '')),
+            'duracion': duracion_txt,
+            'duracion_us': round(duracion_s * 1e6),
+            'sync_us': self._sync_us,
         })
 
     def _interpretar(self, lo, mi, hi):

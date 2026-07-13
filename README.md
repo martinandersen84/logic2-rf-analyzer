@@ -25,9 +25,11 @@ signals from encoders like **EV1527 / PT2260 / PT2262 / PT2240B**: frames of
 - **CSV export**: `Time, Lo, Mi, Hi, Addr, Dat, Trinario` per frame.
 - **Built-in simulation**: works in Logic 2 demo mode without hardware.
 - Emits **FrameV2**, and the included **"RF Pulsaciones" HLA** (in `hla/`) stacks on top of it
-  to group repeated frames into button presses and decode which button is pressed
-  (4ch/8ch/6ch-iRF mappings from `rf_remotes.h`). Load `hla/extension.json` via
-  Extensions → Load existing extension, and keep the LLA bit order on `rf_library`.
+  to group repeated frames into button presses, decode which button is pressed
+  (4ch/8ch/6ch-iRF mappings from `rf_remotes.h`), and report the **total frame time**
+  (SYNC + 24 pulses), treating the SYNC as the start of the frame — e.g. `0x563412  D0  x7  (49.03ms)`.
+  Load `hla/extension.json` via Extensions → Load existing extension, and keep the LLA bit
+  order on `rf_library`.
 
 ## Installation
 
