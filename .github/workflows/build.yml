@@ -26,14 +26,14 @@ jobs:
             artifact: build/libRFAnalyzer.so
             run_tests: true
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-latest
             cmake_extra: "-DCMAKE_OSX_ARCHITECTURES=arm64"
             artifact: build/libRFAnalyzer.dylib
             run_tests: true
           # x86_64 macOS is cross-compiled on the (fast, always-available) arm64
           # runner; the Intel binary can't run here, so its tests are skipped
           - name: macos-x64
-            runner: macos-14
+            runner: macos-latest
             cmake_extra: "-DCMAKE_OSX_ARCHITECTURES=x86_64"
             artifact: build/libRFAnalyzer.dylib
             run_tests: false

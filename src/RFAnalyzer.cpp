@@ -18,6 +18,11 @@
 #include "RFAnalyzer.h"
 #include "RFAnalyzerSettings.h"
 #include <AnalyzerChannelData.h>
+#include <cstdio>
+
+// a discarded frame is reported only if it had received at least one byte
+// (and its bit periods agree, see mark_incomplete)
+static const U32 MIN_BITS_TO_REPORT_INCOMPLETE = 8;
 
 RFAnalyzer::RFAnalyzer() : Analyzer2(), mSettings( new RFAnalyzerSettings() ), mSimulationInitilized( false )
 {
@@ -51,14 +56,24 @@ void RFAnalyzer::WorkerThread()
     bool synced = false;      // a valid SYNC was seen and we are collecting bits
     U32 bit_count = 0;        // bits received since the last SYNC
     U64 period_sum = 0;       // sum of the bit periods of the frame in progress
+    U64 period_min = 0;       // shortest and longest bit period of the frame
+    U64 period_max = 0;
     U8 bits[ 24 ];            // raw bits in reception order
     U8 frame_bytes[ 3 ];      // bytes already assembled using the chosen order
     U64 byte_start = 0;       // sample where the current byte starts
     U64 frame_start = 0;      // sample where the first bit of the frame starts
 
     // adds a data-table row noting that a started frame was discarded before
-    // completing its 24 bits, so the reason is visible in the capture
+    // completing its 24 bits, so the reason is visible in the capture. Only a
+    // frame that looks real is reported: at least one byte, with bit periods
+    // that agree. When a burst ends the receiver outputs noise, which now and
+    // then looks like a SYNC followed by some "bits" of random length; reporting
+    // it would add a warning after every burst.
     auto mark_incomplete = [ & ]( U64 until, const char* reason ) {
+        if( bit_count < MIN_BITS_TO_REPORT_INCOMPLETE )
+            return;
+        if( period_max * 2 > period_min * 3 ) // longest bit > 1.5 x shortest
+            return;
         FrameV2 frame_v2;
         frame_v2.AddInteger( "bits_received", ( S64 )bit_count );
         frame_v2.AddString( "reason", reason );
@@ -140,6 +155,8 @@ void RFAnalyzer::WorkerThread()
             synced = true;
             bit_count = 0;
             period_sum = 0;
+            period_min = 0;
+            period_max = 0;
         }
         else if( synced )
         {
@@ -173,6 +190,10 @@ void RFAnalyzer::WorkerThread()
 
             bit_count++;
             period_sum += bit_period;
+            if( bit_count == 1 || bit_period < period_min )
+                period_min = bit_period;
+            if( bit_period > period_max )
+                period_max = bit_period;
 
             if( ( bit_count % 8 ) == 0 )
             {
@@ -218,7 +239,14 @@ void RFAnalyzer::WorkerThread()
                     frame_full.AddByte( "lo", frame_bytes[ 0 ] );
                     frame_full.AddByte( "mi", frame_bytes[ 1 ] );
                     frame_full.AddByte( "hi", frame_bytes[ 2 ] );
-                    frame_full.AddInteger( "addr", ( S64 )addr );
+                    // addr and code as hex text: an integer would show in decimal
+                    // (or as 16 hex digits) whatever the display radix
+                    char addr_text[ 8 ];
+                    char code_text[ 10 ];
+                    snprintf( addr_text, sizeof( addr_text ), "0x%04X", ( unsigned )addr );
+                    snprintf( code_text, sizeof( code_text ), "0x%02X%02X%02X", frame_bytes[ 2 ], frame_bytes[ 1 ], frame_bytes[ 0 ] );
+                    frame_full.AddString( "code", code_text );
+                    frame_full.AddString( "addr", addr_text );
                     frame_full.AddByte( "dat", frame_bytes[ 2 ] );
                     frame_full.AddString( "ternary", ternary );
                     mResults->AddFrameV2( frame_full, "frame", frame_start, pulse_end );

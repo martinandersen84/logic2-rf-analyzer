@@ -5,6 +5,9 @@ signals from encoders like **EV1527 / PT2260 / PT2262 / PT2240B**: frames of
 **24 bits + 1 sync pulse**, using the same decoding rules as the
 [rf_library](https://github.com/ideaalab/rf_library) PIC library from IDEAA Lab.
 
+There is also a PulseView / sigrok version with the same rules:
+[pulseview-rf-decoder](https://github.com/martinandersen84/pulseview-rf-decoder).
+
 ## Features
 
 - **Waveform markers**: `0` / `1` on every data pulse, plus a start arrow on each SYNC.
@@ -12,14 +15,18 @@ signals from encoders like **EV1527 / PT2260 / PT2262 / PT2240B**: frames of
   binary form (e.g. `Lo: 0x12 [00010010]`), so you can read the 3 bytes independently
   and every individual bit.
 - **Data table (FrameV2)**:
-  - `frame`: one row per complete frame with `lo`, `mi`, `hi`, `addr`
-    (Mi:Lo, 16 bits), `dat` (Hi, 8 bits) and `ternary` — the 12 PT2262-style ternary
+  - `frame`: one row per complete frame with `lo`, `mi`, `hi`, `code` (Hi:Mi:Lo, as hex
+    text, e.g. `0x563412`), `addr` (Mi:Lo, 16 bits, as hex text), `dat` (Hi, 8 bits) and `ternary` — the 12 PT2262-style ternary
     symbols (`0`/`1`/`F`, where `F` = floating pin).
   - `byte`: one row per byte.
   - `bit`: one row per bit with its index (0-23) and value (can be disabled in settings).
   - `sync`: one row per sync pulse with its period in µs.
   - `incomplete`: one row when a started frame is discarded before completing its 24 bits,
     with the number of bits received and the reason (`noise` or `unexpected sync`).
+    Only frames that look real are reported (at least one byte, with bit periods that
+    agree): when a burst ends the receiver outputs noise that now and then looks like
+    a SYNC plus some bits of random length, and that would add a warning after every
+    burst.
 - **CSV export**: `Time, Lo, Mi, Hi, Addr, Dat, Ternary` per frame.
 - **Built-in simulation**: works in Logic 2 demo mode without hardware.
 - Emits **FrameV2**, and the included **"RF Decoder" HLA** (in `hla/`) stacks on top of it
@@ -110,6 +117,8 @@ turns the raw frames into remote-control information:
   - `4 channel`: buttons `D0`-`D3` (Ch4.Dat)
   - `8 channel`: buttons `1`-`8` (Ch8.Dat)
   - `6 channel / iRF`: `D0 (pause)` ... `D5 (vol+)` (Dat12 = DatHi:DatLo)
+  - `EV1527 (learning)`: 20-bit chip ID as the address and the `K0`-`K3` button bits
+    (e.g. `K0+K2`)
   - `raw`: shows the data byte in binary, uninterpreted
 
 To install: Logic 2 → **Extensions** → **+** → **Load Existing Extension** → select
