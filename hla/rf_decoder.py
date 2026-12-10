@@ -8,7 +8,8 @@
 #   - groups repeated frames of the same code into a "press" (repeat counter
 #     that resets when the code changes or after a long pause)
 #   - decodes which button is pressed using the remote structures in
-#     rf_remotes.h from rf_library (4ch, 8ch, 6ch/iRF)
+#     rf_remotes.h from rf_library (4ch, 8ch, 6ch/iRF), or the K0-K3 button
+#     bits of an EV1527 learning-code remote (20-bit chip ID + 4 buttons)
 #   - includes the SYNC as part of the frame (it marks its start) and reports
 #     the total frame time = SYNC + 24 pulses
 #
@@ -74,7 +75,7 @@ def _format_time(seconds):
 
 
 class RFDecoder(HighLevelAnalyzer):
-    remote_type = ChoicesSetting(choices=('4 channel', '8 channel', '6 channel / iRF', 'raw'))
+    remote_type = ChoicesSetting(choices=('4 channel', '8 channel', '6 channel / iRF', 'EV1527 (learning)', 'raw'))
     gap_between_presses_ms = NumberSetting(min_value=0, max_value=10000)
 
     result_types = {
@@ -158,6 +159,11 @@ class RFDecoder(HighLevelAnalyzer):
             address = '0x{:03X}'.format(((mi & 0x0F) << 8) | lo)  # bits 0-11
             dat12 = (hi << 4) | ((mi >> 4) & 0x0F)  # Ch6: DatHi<<4 | DatLo
             button = BTN_6CH.get(dat12, 'dat 0x{:03X} ?'.format(dat12))
+        elif self.remote_type == 'EV1527 (learning)':
+            address = '0x{:05X}'.format(((hi & 0x0F) << 16) | (mi << 8) | lo)  # 20-bit chip ID
+            key = (hi >> 4) & 0x0F  # K0-K3 button bits
+            names = ['K{}'.format(i) for i in range(4) if key & (1 << i)]
+            button = '+'.join(names) if names else 'none'
         else:  # raw
             address = '0x{:04X}'.format((mi << 8) | lo)
             button = 'dat 0x{:02X} [{:08b}]'.format(hi, hi)
